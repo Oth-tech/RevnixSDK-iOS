@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'Revnix'
-  s.version          = '2.0.1'
+  s.version          = '2.0.2'
   s.summary          = 'Native Swift SDK for Revnix: StoreKit 2 purchases and offline-correct entitlements.'
 
   s.description      = <<-DESC
