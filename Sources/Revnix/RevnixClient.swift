@@ -643,18 +643,39 @@ public actor RevnixClient {
     private func fetchFreshEntitlements(
         cid: String, nowMs: Int, timeout: TimeInterval? = nil
     ) async throws -> CustomerEntitlements {
-        let (data, response) = try await send(
-            path: "/v1/customers/\(encode(cid))/entitlements", method: "GET", timeout: timeout)
+        let stored = config.storage.get(Keys.cache(cid)).flatMap {
+            try? JSONDecoder().decode(SignedEntitlements.self, from: Data($0.utf8))
+        }
+        let (fetched, response) = try await send(
+            path: "/v1/customers/\(encode(cid))/entitlements", method: "GET", timeout: timeout,
+            ifNoneMatch: cacheEntry(for: cid) == nil ? nil : stored?.etag)
+        let data: Data
+        if response.statusCode == 304 {
+            guard let stored else { throw RevnixError.badResponse }
+            data = Data(stored.body.utf8)
+        } else {
+            data = fetched
+        }
         guard let signedAt = response.value(forHTTPHeaderField: "Revnix-Signed-At"),
             let signature = response.value(forHTTPHeaderField: "Revnix-Signature"),
             let body = String(data: data, encoding: .utf8),
             isValidSignature(body: body, signedAt: signedAt, signature: signature, cid: cid)
-        else { throw RevnixError.badResponse }
+        else {
+            if response.statusCode == 304, var stored {
+                stored.etag = nil
+                storeCacheEntry(stored, for: cid)
+            }
+            throw RevnixError.badResponse
+        }
         var snapshot = try decode(CustomerEntitlements.self, from: data)
         snapshot.stale = false
         snapshot.fetchedAt = nowMs
         storeCacheEntry(
-            SignedEntitlements(body: body, signedAt: signedAt, signature: signature, fetchedAt: nowMs),
+            SignedEntitlements(
+                body: body, signedAt: signedAt, signature: signature, fetchedAt: nowMs,
+                etag: response.value(forHTTPHeaderField: "ETag")
+                    .flatMap { $0.range(of: #"^(W/)?"[0-9a-f]{32}"$"#, options: .regularExpression) == nil ? nil : $0 }
+                    ?? (response.statusCode == 304 ? stored?.etag : nil)),
             for: cid)
         return snapshot
     }
@@ -1855,7 +1876,8 @@ public actor RevnixClient {
         path: String, method: String, query: [URLQueryItem]? = nil,
         body: [String: JSONValue]? = nil,
         headers: [String: String] = [:],
-        timeout: TimeInterval? = nil
+        timeout: TimeInterval? = nil,
+        ifNoneMatch: String? = nil
     ) async throws -> (Data, HTTPURLResponse) {
         let base = config.baseURL.absoluteString
         var url =
@@ -1879,6 +1901,10 @@ public actor RevnixClient {
         req.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
         req.setValue("revnix-swift/\(Self.sdkVersion)", forHTTPHeaderField: "X-Revnix-SDK")
         for (name, value) in headers { req.setValue(value, forHTTPHeaderField: name) }
+        if let ifNoneMatch {
+            req.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+        }
         if bgFailures > 0 {
             // Server-visible client pain with zero app wiring.
             req.setValue(String(bgFailures), forHTTPHeaderField: "X-Revnix-Bg-Failures")
@@ -1901,7 +1927,8 @@ public actor RevnixClient {
         guard let http = response as? HTTPURLResponse else {
             throw RevnixError.badResponse
         }
-        guard (200...299).contains(http.statusCode) else {
+        guard (200...299).contains(http.statusCode) || (ifNoneMatch != nil && http.statusCode == 304)
+        else {
             let message =
                 (try? JSONDecoder().decode([String: String].self, from: data))?[
                     "error"] ?? ""
@@ -1935,6 +1962,7 @@ public actor RevnixClient {
         let signedAt: String
         let signature: String
         let fetchedAt: Int
+        var etag: String? = nil
     }
 
     private struct QueuedPurchase: Codable {
