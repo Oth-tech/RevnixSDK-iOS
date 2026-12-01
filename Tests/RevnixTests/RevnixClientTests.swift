@@ -285,6 +285,148 @@ final class RevnixClientTests: XCTestCase {
         XCTAssertEqual(storage.get("revnix.ent.\(cid)"), before)
     }
 
+    static let etagA = "\"" + String(repeating: "a", count: 32) + "\""
+    static let etagB = "\"" + String(repeating: "b", count: 32) + "\""
+
+    private func primeEtag(_ client: RevnixClient, etag: String? = etagA) async throws -> String {
+        let cid = await client.customerId()
+        var headers = Self.signatureHeaders(Self.entitlementsBody, cid: cid)
+        if let etag { headers["ETag"] = etag }
+        StubProtocol.respond(
+            containing: "/entitlements", status: 200, body: Self.entitlementsBody, headers: headers)
+        _ = try await client.entitlements()
+        return cid
+    }
+
+    private func assertNoIfNoneMatchOnNextRead(_ client: RevnixClient) async throws {
+        let before = StubProtocol.requestCount(containing: "/entitlements")
+        _ = try await client.entitlements()
+        XCTAssertEqual(StubProtocol.requestCount(containing: "/entitlements"), before + 1)
+        XCTAssertNil(StubProtocol.lastHeader("If-None-Match", containing: "/entitlements"))
+    }
+
+    func testAStoredEtagIsSentAsIfNoneMatch() async throws {
+        let storage = MemoryStorage()
+        let client = makeClient(storage: storage, entitlementsTTL: 0)
+        let cid = try await primeEtag(client)
+        XCTAssertNil(StubProtocol.lastHeader("If-None-Match", containing: "/entitlements"))
+        XCTAssertEqual(try storedEntitlements(storage, cid)["etag"] as? String, Self.etagA)
+        _ = try await client.entitlements()
+        XCTAssertEqual(
+            StubProtocol.lastHeader("If-None-Match", containing: "/entitlements"), Self.etagA)
+    }
+
+    func testANotModifiedWithAFreshSignatureServesTheStoredBody() async throws {
+        let storage = MemoryStorage()
+        let client = makeClient(storage: storage, entitlementsTTL: 0)
+        let cid = try await primeEtag(client)
+        let firstFetchedAt = try XCTUnwrap(try storedEntitlements(storage, cid)["fetchedAt"] as? Int)
+        try await Task.sleep(nanoseconds: 20_000_000)
+        let signedAt = String(Int(Date().timeIntervalSince1970 * 1000) + 5)
+        var headers = Self.signatureHeaders(Self.entitlementsBody, cid: cid, signedAt: signedAt)
+        headers["ETag"] = Self.etagA
+        StubProtocol.respond(containing: "/entitlements", status: 304, body: "", headers: headers)
+        let served = try await client.entitlements()
+        XCTAssertEqual(served.stale, false)
+        XCTAssertEqual(served.entitlements.first?.entitlementId, "pro")
+        let record = try storedEntitlements(storage, cid)
+        XCTAssertEqual(record["etag"] as? String, Self.etagA)
+        XCTAssertEqual(record["signedAt"] as? String, signedAt)
+        XCTAssertGreaterThan(try XCTUnwrap(record["fetchedAt"] as? Int), firstFetchedAt)
+        XCTAssertGreaterThan(try XCTUnwrap(served.fetchedAt), firstFetchedAt)
+    }
+
+    func testANotModifiedWithABadSignatureDropsTheEtagAndFailsLikeABadlySigned200() async throws {
+        let storage = MemoryStorage()
+        let client = makeClient(storage: storage, entitlementsTTL: 0)
+        let cid = try await primeEtag(client)
+        var wrong = Self.signatureHeaders("{}", cid: cid)
+        wrong["ETag"] = Self.etagA
+        for headers in [wrong, ["ETag": Self.etagA]] {
+            try restore(
+                try storedEntitlements(storage, cid).merging(["etag": Self.etagA]) { $1 },
+                storage, cid)
+            let before = try storedEntitlements(storage, cid)
+            StubProtocol.respond(containing: "/entitlements", status: 304, body: "", headers: headers)
+            let served = try await client.entitlements()
+            XCTAssertEqual(served.stale, true)
+            var after = try storedEntitlements(storage, cid)
+            XCTAssertNil(after.removeValue(forKey: "etag"))
+            var expected = before
+            expected.removeValue(forKey: "etag")
+            XCTAssertEqual(NSDictionary(dictionary: after), NSDictionary(dictionary: expected))
+            XCTAssertEqual(StubProtocol.lastHeader("If-None-Match", containing: "/entitlements"), Self.etagA)
+            StubProtocol.respond(
+                containing: "/entitlements", status: 200, body: Self.entitlementsBody,
+                headers: Self.signatureHeaders(Self.entitlementsBody, cid: cid))
+            try await assertNoIfNoneMatchOnNextRead(client)
+        }
+    }
+
+    func testAMalformedEtagIsNotStored() async throws {
+        let storage = MemoryStorage()
+        let client = makeClient(storage: storage, entitlementsTTL: 0)
+        let cid = try await primeEtag(client, etag: "\"abc123\"")
+        XCTAssertNil(try storedEntitlements(storage, cid)["etag"])
+        try await assertNoIfNoneMatchOnNextRead(client)
+    }
+
+    func testAWeakEtagIsStoredAndSentAsReceived() async throws {
+        let storage = MemoryStorage()
+        let client = makeClient(storage: storage, entitlementsTTL: 0)
+        let weak = "W/" + Self.etagA
+        let cid = try await primeEtag(client, etag: weak)
+        XCTAssertEqual(try storedEntitlements(storage, cid)["etag"] as? String, weak)
+        _ = try await client.entitlements()
+        XCTAssertEqual(StubProtocol.requestCount(containing: "/entitlements"), 2)
+        XCTAssertEqual(StubProtocol.lastHeader("If-None-Match", containing: "/entitlements"), weak)
+    }
+
+    func testARotatedEtagReplacesTheStoredOne() async throws {
+        let storage = MemoryStorage()
+        let client = makeClient(storage: storage, entitlementsTTL: 0)
+        let cid = try await primeEtag(client)
+        var headers = Self.signatureHeaders(Self.entitlementsBody, cid: cid)
+        headers["ETag"] = Self.etagB
+        StubProtocol.respond(
+            containing: "/entitlements", status: 200, body: Self.entitlementsBody, headers: headers)
+        _ = try await client.entitlements()
+        XCTAssertEqual(StubProtocol.lastHeader("If-None-Match", containing: "/entitlements"), Self.etagA)
+        XCTAssertEqual(try storedEntitlements(storage, cid)["etag"] as? String, Self.etagB)
+        _ = try await client.entitlements()
+        XCTAssertEqual(StubProtocol.lastHeader("If-None-Match", containing: "/entitlements"), Self.etagB)
+    }
+
+    func testANotModifiedWithoutIfNoneMatchStillThrows() async throws {
+        StubProtocol.respond(containing: "/offering", status: 304, body: "")
+        let client = makeClient()
+        do {
+            _ = try await client.resolvePlacement("main")
+            XCTFail("expected a 304 on a plain request to throw")
+        } catch let err as RevnixError {
+            XCTAssertEqual(err, .invalid(304, ""))
+        }
+        XCTAssertEqual(StubProtocol.requestCount(containing: "/offering"), 1)
+    }
+
+    func testATamperedStoredBodySendsNoIfNoneMatch() async throws {
+        let storage = MemoryStorage()
+        let client = makeClient(storage: storage, entitlementsTTL: 0)
+        let cid = try await primeEtag(client)
+        var record = try storedEntitlements(storage, cid)
+        record["body"] = Self.entitlementsBody(expiresAt: nil)
+        try restore(record, storage, cid)
+        try await assertNoIfNoneMatchOnNextRead(client)
+    }
+
+    func testARecordWithoutAnEtagSendsNoIfNoneMatch() async throws {
+        let storage = MemoryStorage()
+        let client = makeClient(storage: storage, entitlementsTTL: 0)
+        let cid = try await primeEtag(client, etag: nil)
+        XCTAssertNil(try storedEntitlements(storage, cid)["etag"])
+        try await assertNoIfNoneMatchOnNextRead(client)
+    }
+
     private func assertLiveResponseRejected(
         body: (String) -> String = { $0 },
         headers: (String, String) -> [String: String],
