@@ -1858,7 +1858,7 @@ public actor RevnixClient {
 
     // MARK: - Transport
 
-    public static let sdkVersion = "2.3.2"
+    public static let sdkVersion = "2.3.3"
 
     private func request(
         path: String, method: String, query: [URLQueryItem]? = nil,

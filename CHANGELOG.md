@@ -2,24 +2,32 @@
 
 ## Unreleased
 
+## 2.3.3 (2026-12-08)
+
+No SDK changes. Version moved in lockstep with revnix-app release c49a6ff; the package contents are identical to 2.3.2.
+
 ## 2.3.2 (2026-12-08)
 
 No SDK changes. Version moved in lockstep with revnix-app release 890f710; the package contents are identical to 2.3.1.
 
 ## 2.3.1 (2026-12-04)
+## 2.3.1 (2026-12-04)
 
 No SDK changes. Version moved in lockstep with revnix-app release ec1e183; the package contents are identical to 2.3.0.
 
 ## 2.3.0 (2026-12-04)
+## 2.3.0 (2026-12-04)
 
 No SDK changes. Version moved in lockstep with revnix-app release 75bfaae; the package contents are identical to 2.0.2.
 
+## 2.0.2 (2026-12-01)
 ## 2.0.2 (2026-12-01)
 
 ### Changed
 
 - Entitlement reads send If-None-Match; when nothing changed the server answers with a signed 304 and no body, and the stored copy is reused.
 
+## 2.0.1 (2026-12-01)
 ## 2.0.1 (2026-12-01)
 
 Ship this release after the Revnix server signs entitlement responses (`ENTITLEMENT_SIGNING_KEY` set on the deployment). Against an unsigned server every entitlement read fails.
@@ -29,15 +37,18 @@ Ship this release after the Revnix server signs entitlement responses (`ENTITLEM
 - A live `GET /v1/customers/{id}/entitlements` response with a missing or invalid `Revnix-Signature` is now rejected as a retryable `RevnixError.badResponse` instead of being returned. The last verified cached snapshot serves (within the offline window); with no cache the call throws and `isEntitled` is false. A rejected response is never stored and never removes the verified cache. `waitForEntitlements` never resolves on an unsigned response.
 
 ## 2.0.0 (2026-11-25)
+## 2.0.0 (2026-11-25)
 
 No SDK changes. Version moved in lockstep with revnix-app release 55ceaf4; the package contents are identical to 1.11.0.
 
+## 1.11.0 (2026-10-29)
 ## 1.11.0 (2026-10-29)
 
 ### Added
 
 - `logPaywallDisplay` takes an optional `productsShown` list (`RevnixPaywallProductShown`: product id, price label, minor amount, currency), sent on the display beacon capped at 20 entries and 64-character labels. `RevnixPaywallView` fills it from its packages.
 
+## 1.10.0 (2026-10-24)
 ## 1.10.0 (2026-10-24)
 
 ### Changed
@@ -50,6 +61,7 @@ No SDK changes. Version moved in lockstep with revnix-app release 55ceaf4; the p
 
 - Customer ids with non-ASCII characters, spaces, `%`, `?`, `#` or `/` were percent-encoded twice in request paths, so entitlement, attribution and attribute calls went to a different customer id (and `/` split the id into extra path segments). Each id is now encoded once as a single path segment.
 
+## 1.9.0 (2026-10-22)
 ## 1.9.0 (2026-10-22)
 
 ### Added
@@ -64,11 +76,13 @@ No SDK changes. Version moved in lockstep with revnix-app release 55ceaf4; the p
 - `handleDeepLink` reports only scheme, host, path and known attribution query params (utm_*, campaign_id, pid, gclid, gbraid, wbraid, ttclid, sccid, twclid, revnix_link, web_id and similar). Other query params, the fragment and credentials are dropped before upload. `resolveDeepLink` still sends the full URL.
 
 ## 1.8.1 (2026-10-17)
+## 1.8.1 (2026-10-17)
 
 ### Changed
 
 - Privacy manifest: `NSPrivacyTracking` is now `true`, and Device ID (IDFA) and Purchase History are declared as used for tracking with the developer advertising purpose, since ad network integrations receive purchase events, and the IDFA once the user allows tracking. `NSPrivacyTrackingDomains` is left out so iOS never blocks the Revnix API for users who deny ATT.
 
+## 1.8.0 (2026-10-14)
 ## 1.8.0 (2026-10-14)
 
 ### Added
@@ -76,11 +90,13 @@ No SDK changes. Version moved in lockstep with revnix-app release 55ceaf4; the p
 - Paywall blocks: onboarding `screens` shown before the paywall, with `next`/`back` actions on text, image and button blocks and progress dots while an intro screen is showing.
 
 ## 1.7.0 (2026-10-13)
+## 1.7.0 (2026-10-13)
 
 ### Added
 
 - Paywall blocks: `timer` (countdown to a date or from when the paywall opens), `video` (muted looping clip with a poster), `toggle` (free-trial switch that flips the selected package) and the card `carousel` layout (swipeable pages with dots and optional auto-advance).
 
+## 1.6.0 (2026-10-12)
 ## 1.6.0 (2026-10-12)
 
 ### Added
@@ -100,9 +116,11 @@ No SDK changes. Version moved in lockstep with revnix-app release 55ceaf4; the p
   more than 30 days ago.
 
 ## 1.5.0 (2026-10-08)
+## 1.5.0 (2026-10-08)
 
 Changes since 1.4.1 were not recorded here; see the commit log.
 
+## 1.4.1 (2026-10-08)
 ## 1.4.1 (2026-10-08)
 
 ### Changed
@@ -111,6 +129,7 @@ Changes since 1.4.1 were not recorded here; see the commit log.
   1.4.1 to match `react-native-revnix` and `revnix-capacitor`, no API
   changes.
 
+## 0.4.0 (2026-10-08)
 ## 0.4.0 (2026-10-08)
 
 ### Added
@@ -177,6 +196,7 @@ Changes since 1.4.1 were not recorded here; see the commit log.
   `onImplicitPaywall` handler; a paywall shows only when implicit placements
   and `deeplink_open` are configured. `start()` after `stop()` resumes this.
 
+## 0.3.0
 ## 0.3.0
 
 Never released. The version the podspec and `RevnixClient.sdkVersion` carried
