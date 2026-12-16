@@ -1784,6 +1784,33 @@ public actor RevnixClient {
         await setPushToken(token)
     }
 
+    /// Start a Stripe Checkout session for the current customer and return its
+    /// URL. Open it in `SFSafariViewController` or the browser. Both URLs must
+    /// be https (http only on localhost). Apple's App Store rules may not allow
+    /// selling digital goods through a web checkout inside an iOS app.
+    public func checkout(
+        productId: String, successURL: URL, cancelURL: URL
+    ) async throws -> URL {
+        guard !productId.isEmpty, !successURL.absoluteString.isEmpty,
+            !cancelURL.absoluteString.isEmpty
+        else {
+            throw RevnixError.invalid(
+                400, "productId, successURL and cancelURL are required")
+        }
+        struct CheckoutResponse: Decodable { let url: String }
+        let data = try await request(
+            path: "/v1/checkout", method: "POST",
+            body: [
+                "customerId": .string(customerId()),
+                "productId": .string(productId),
+                "successUrl": .string(successURL.absoluteString),
+                "cancelUrl": .string(cancelURL.absoluteString),
+            ])
+        guard let url = URL(string: try decode(CheckoutResponse.self, from: data).url)
+        else { throw RevnixError.badResponse }
+        return url
+    }
+
     /// Show Apple's App Tracking Transparency prompt and return its answer:
     /// 0 notDetermined, 1 restricted, 2 denied, 3 authorized, or -1 where
     /// ATT does not exist (watchOS). iOS prompts once per install and answers

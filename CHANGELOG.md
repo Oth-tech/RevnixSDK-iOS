@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `client.checkout(productId:successURL:cancelURL:)` starts a Stripe Checkout session for the current customer and returns the Checkout URL for your app to open. Selling digital goods through a web checkout inside an iOS app is subject to App Store rules.
+
 ## 2.3.6 (2026-12-14)
 
 No SDK changes. Version moved in lockstep with revnix-app release 7d64a1a; the package contents are identical to 2.3.5.

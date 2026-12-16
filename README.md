@@ -94,6 +94,7 @@ if await client.isEntitled("pro") { unlockPro() }
 - `RevnixStoreKit.purchase` runs the whole flow: store sheet, server-side receipt validation with the StoreKit 2 JWS as proof, entitlement, transaction finish. `RevnixStoreKit.restore` brings purchases back on a new device.
 - Renewals and purchases on other devices arrive on their own and are registered automatically.
 - A network blip keeps paying customers unlocked offline; a revoked key still locks them out.
+- `client.checkout(productId:successURL:cancelURL:)` returns a Stripe Checkout URL for your app to open. Apple's App Store rules may not allow selling digital goods this way inside an iOS app.
 - Already using your own StoreKit code? Call `client.registerPurchase` instead. See [Register purchases](https://www.revnix.io/docs/ios/register-purchases).
 
 ## Paywalls that update without app releases
