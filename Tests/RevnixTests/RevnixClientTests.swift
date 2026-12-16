@@ -2197,6 +2197,61 @@ final class RevnixClientTests: XCTestCase {
         XCTAssertEqual(StubProtocol.requestCount(containing: "/v1/push-token"), 3)
     }
 
+    func testCheckoutPostsBodyWithCurrentCustomerAndReturnsUrl() async throws {
+        StubProtocol.respond(
+            containing: "/v1/checkout", status: 200,
+            body: #"{"url":"https://checkout.stripe.com/c/pay/cs_1"}"#)
+        let client = makeClient()
+        let cid = await client.customerId()
+        let url = try await client.checkout(
+            productId: "pro_monthly",
+            successURL: URL(string: "https://example.com/ok")!,
+            cancelURL: URL(string: "https://example.com/no")!)
+        XCTAssertEqual(url.absoluteString, "https://checkout.stripe.com/c/pay/cs_1")
+        XCTAssertEqual(StubProtocol.lastPath(containing: "/v1/checkout"), "/v1/checkout")
+        XCTAssertEqual(StubProtocol.lastMethod(containing: "/v1/checkout"), "POST")
+        let body = try XCTUnwrap(StubProtocol.lastBody(containing: "/v1/checkout"))
+        let json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: String])
+        XCTAssertEqual(
+            json,
+            [
+                "customerId": cid, "productId": "pro_monthly",
+                "successUrl": "https://example.com/ok",
+                "cancelUrl": "https://example.com/no",
+            ])
+    }
+
+    func testCheckoutRefusesEmptyProductIdBeforeAnyRequest() async throws {
+        let client = makeClient()
+        do {
+            _ = try await client.checkout(
+                productId: "",
+                successURL: URL(string: "https://example.com/ok")!,
+                cancelURL: URL(string: "https://example.com/no")!)
+            XCTFail("expected an error")
+        } catch let error as RevnixError {
+            XCTAssertEqual(error, .invalid(400, "productId, successURL and cancelURL are required"))
+        }
+        XCTAssertEqual(StubProtocol.requestCount(containing: "/v1/checkout"), 0)
+    }
+
+    func testCheckoutSurfacesA409WithTheServerMessage() async throws {
+        StubProtocol.respond(
+            containing: "/v1/checkout", status: 409,
+            body: #"{"error":"This customer already has this plan.","requestId":"r1"}"#)
+        let client = makeClient()
+        do {
+            _ = try await client.checkout(
+                productId: "pro_monthly",
+                successURL: URL(string: "https://example.com/ok")!,
+                cancelURL: URL(string: "https://example.com/no")!)
+            XCTFail("expected an error")
+        } catch let error as RevnixError {
+            XCTAssertEqual(error, .purchaseBlocked("This customer already has this plan."))
+        }
+    }
+
     func testSetPushTokenDataOverloadHexEncodes() async throws {
         StubProtocol.respond(containing: "/v1/push-token", status: 200, body: "{}")
         let client = makeClient()
