@@ -46,7 +46,7 @@ concurrency:
 
 jobs:
   release:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
@@ -55,9 +55,6 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.app
 
       - name: Build and test main before touching it
         run: swift test
