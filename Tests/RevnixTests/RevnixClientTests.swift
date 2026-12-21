@@ -2252,6 +2252,115 @@ final class RevnixClientTests: XCTestCase {
         }
     }
 
+    static let webCode = "rvx_web_" + String(repeating: "a1", count: 16)
+
+    func testRedeemWebPurchasePostsTheCodeFromTheOpeningLink() async throws {
+        StubProtocol.respond(
+            containing: "/v1/web-purchases/redeem", status: 200,
+            body: #"{"customerId":"rvx_anon_x","redeemed":true}"#)
+        let client = makeClient(readYourWritesDelays: [])
+        let cid = await client.customerId()
+        let redeemed = try await client.redeemWebPurchase(
+            "northwind://open?revnix_web=\(Self.webCode)")
+        XCTAssertTrue(redeemed)
+        XCTAssertEqual(StubProtocol.lastMethod(containing: "/v1/web-purchases/redeem"), "POST")
+        let body = try XCTUnwrap(StubProtocol.lastBody(containing: "/v1/web-purchases/redeem"))
+        let json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: String])
+        XCTAssertEqual(json, ["customerId": cid, "code": Self.webCode])
+    }
+
+    func testRedeemWebPurchaseReadsABareOrEncodedCode() {
+        XCTAssertEqual(RevnixClient.webPurchaseCode(" \(Self.webCode) "), Self.webCode)
+        let encoded = Self.webCode.replacingOccurrences(of: "_", with: "%5F")
+        XCTAssertEqual(
+            RevnixClient.webPurchaseCode("https://a.test/o#revnix_web=\(encoded)"), Self.webCode)
+        XCTAssertEqual(
+            RevnixClient.webPurchaseCode("myapp://open?x=1&revnix_web=\(Self.webCode)&y=2"),
+            Self.webCode)
+    }
+
+    func testRedeemWebPurchaseWithoutACodeIsFalseAndSendsNothing() async throws {
+        let client = makeClient()
+        for input in [
+            "northwind://open", "northwind://open?revnix_web=cust-1",
+            "northwind://open?revnix_web=%E0%A4", "", "rvx_anon_1",
+        ] {
+            let redeemed = try await client.redeemWebPurchase(input)
+            XCTAssertFalse(redeemed, input)
+        }
+        XCTAssertEqual(StubProtocol.requestCount(containing: "/v1/web-purchases/redeem"), 0)
+    }
+
+    func testRedeemWebPurchaseAdoptsTheServersCanonicalId() async throws {
+        StubProtocol.respond(
+            containing: "/v1/web-purchases/redeem", status: 200,
+            body: #"{"customerId":"user-42","redeemed":false}"#)
+        let client = makeClient(readYourWritesDelays: [])
+        _ = await client.customerId()
+        _ = try await client.redeemWebPurchase(Self.webCode)
+        let adopted = await client.customerId()
+        XCTAssertEqual(adopted, "user-42")
+    }
+
+    func testRedeemWebPurchaseSurfacesA409AndKeepsTheCustomer() async throws {
+        StubProtocol.respond(
+            containing: "/v1/web-purchases/redeem", status: 409,
+            body: #"{"error":"This web purchase is already linked to another account."}"#)
+        let client = makeClient(readYourWritesDelays: [0.001])
+        let before = await client.customerId()
+        do {
+            _ = try await client.redeemWebPurchase(Self.webCode)
+            XCTFail("expected an error")
+        } catch let error as RevnixError {
+            XCTAssertEqual(
+                error, .purchaseBlocked("This web purchase is already linked to another account."))
+        }
+        XCTAssertEqual(StubProtocol.requestCount(containing: "/v1/web-purchases/redeem"), 1)
+        let after = await client.customerId()
+        XCTAssertEqual(after, before)
+    }
+
+    func testRedeemWebPurchaseRetriesA404OnTheDelaysThenThrows() async throws {
+        let notYet = #"{"error":"No web purchase was found for this code."}"#
+        StubProtocol.respondOnce(containing: "/v1/web-purchases/redeem", status: 404, body: notYet)
+        StubProtocol.respond(
+            containing: "/v1/web-purchases/redeem", status: 200,
+            body: #"{"customerId":"rvx_anon_x","redeemed":true}"#)
+        let later = makeClient(readYourWritesDelays: [0.001, 0.001])
+        let redeemed = try await later.redeemWebPurchase(Self.webCode)
+        XCTAssertTrue(redeemed)
+        XCTAssertEqual(StubProtocol.requestCount(containing: "/v1/web-purchases/redeem"), 2)
+
+        StubProtocol.respond(containing: "/v1/web-purchases/redeem", status: 404, body: notYet)
+        let never = makeClient(readYourWritesDelays: [0.001, 0.001])
+        do {
+            _ = try await never.redeemWebPurchase(Self.webCode)
+            XCTFail("expected an error")
+        } catch let error as RevnixError {
+            XCTAssertEqual(error, .notFound)
+        }
+        XCTAssertEqual(StubProtocol.requestCount(containing: "/v1/web-purchases/redeem"), 5)
+    }
+
+    func testRedeemWebPurchaseWaitsForTheEntitlementsToCoverIt() async throws {
+        StubProtocol.respond(
+            containing: "/v1/web-purchases/redeem", status: 200,
+            body: #"{"customerId":"cust_1","redeemed":true,"seq":9}"#)
+        StubProtocol.respondOnce(
+            containing: "/entitlements", status: 200, body: Self.entitlementsBody)
+        StubProtocol.respond(
+            containing: "/entitlements", status: 200,
+            body: """
+                {"customerId":"cust_1","cursor":9,"entitlements":[{"entitlementId":"pro","isActive":true,"expiresAt":4102444800000,"sources":[]}]}
+                """)
+        let client = makeClient(readYourWritesDelays: [0.001, 0.001])
+        let redeemed = try await client.redeemWebPurchase(Self.webCode)
+        XCTAssertTrue(redeemed)
+        let cached = await client.cachedEntitlements()
+        XCTAssertEqual(cached?.cursor, 9)
+    }
+
     func testSetPushTokenDataOverloadHexEncodes() async throws {
         StubProtocol.respond(containing: "/v1/push-token", status: 200, body: "{}")
         let client = makeClient()

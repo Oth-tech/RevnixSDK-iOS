@@ -1811,6 +1811,59 @@ public actor RevnixClient {
         return url
     }
 
+    /// Give a purchase made on a Revnix paywall link to the current customer.
+    /// Pass the URL your app was opened with (the link's Open button adds
+    /// `revnix_web=<code>` to your app link) or the bare code. Returns false
+    /// when it carries no Revnix code. A 404 (the payment has not reached
+    /// Revnix yet) is retried on `readYourWritesDelays` before it is thrown;
+    /// a 409 means another customer already redeemed the code.
+    @discardableResult
+    public func redeemWebPurchase(_ linkOrCode: String) async throws -> Bool {
+        guard let code = Self.webPurchaseCode(linkOrCode) else { return false }
+        let cid = customerId()
+        struct RedeemResponse: Decodable {
+            let customerId: String
+            let redeemed: Bool
+            let seq: Int?
+        }
+        var data: Data?
+        for delay in config.readYourWritesDelays + [-1] {
+            do {
+                data = try await request(
+                    path: "/v1/web-purchases/redeem", method: "POST",
+                    body: ["customerId": .string(cid), "code": .string(code)])
+                break
+            } catch RevnixError.notFound where delay >= 0 {
+                try await sleep(jittered(delay))
+            }
+        }
+        guard let data else { return false }
+        let result = try decode(RedeemResponse.self, from: data)
+        if result.customerId != cid {
+            config.storage.set(Keys.customerId, result.customerId)
+        }
+        config.storage.set(Keys.placementsInvalidatedAt, String(nowMs()))
+        if let seq = result.seq, !config.readYourWritesDelays.isEmpty {
+            do {
+                _ = try await waitForEntitlements(seq: seq)
+            } catch {
+                diagnostic(op: "redeemWebPurchase", message: "\(error)")
+            }
+        }
+        return true
+    }
+
+    static func webPurchaseCode(_ linkOrCode: String) -> String? {
+        let text = linkOrCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        var code = text
+        if let range = text.range(of: #"[?&#]revnix_web=[^&#]+"#, options: .regularExpression) {
+            let raw = text[range].split(separator: "=", maxSplits: 1)[1]
+            guard let decoded = String(raw).removingPercentEncoding else { return nil }
+            code = decoded
+        }
+        return code.hasPrefix("rvx_web_") ? code : nil
+    }
+
     /// Show Apple's App Tracking Transparency prompt and return its answer:
     /// 0 notDetermined, 1 restricted, 2 denied, 3 authorized, or -1 where
     /// ATT does not exist (watchOS). iOS prompts once per install and answers
