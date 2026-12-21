@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `RevnixCustomerCenterView` shows active subscriptions with restore and cancel. Cancel asks for a reason from the dashboard, can show that reason's paywall as an offer, then opens the App Store's manage subscriptions page. Also adds `client.cancelReasons()` and `RevnixStoreKit.showManageSubscriptions()`.
+
 ## 2.3.9 (2026-12-19)
 
 No SDK changes. Version moved in lockstep with revnix-app release 4d5a3a8; the package contents are identical to 2.3.8.

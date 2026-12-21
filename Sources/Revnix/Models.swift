@@ -76,6 +76,28 @@ public struct CustomerEntitlements: Codable, Sendable, Equatable {
     public var fetchedAt: Int?
 }
 
+public struct CancelReason: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let label: String
+    public let placementKey: String?
+
+    init?(json: JSONValue) {
+        guard case .object(let o) = json,
+            case .string(let id)? = o["id"],
+            case .string(let label)? = o["label"],
+            !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            id.range(of: "^[a-z0-9_]{1,32}\\z", options: .regularExpression) != nil
+        else { return nil }
+        self.id = id
+        self.label = label
+        if case .string(let key)? = o["placementKey"], !key.isEmpty {
+            placementKey = key
+        } else {
+            placementKey = nil
+        }
+    }
+}
+
 // ——— POST /v1/purchases ———
 
 public struct RegisterPurchaseInput: Sendable {
