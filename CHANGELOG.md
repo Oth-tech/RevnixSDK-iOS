@@ -5,6 +5,7 @@
 ### Added
 
 - `RevnixCustomerCenterView` shows active subscriptions with restore and cancel. Cancel asks for a reason from the dashboard, can show that reason's paywall as an offer, then opens the App Store's manage subscriptions page. Also adds `client.cancelReasons()` and `RevnixStoreKit.showManageSubscriptions()`.
+- `client.redeemWebPurchase(_:)` gives a purchase made on a Revnix paywall link to the current customer. Pass the URL your app was opened from the link's Open button (or the bare `rvx_web_` code). It returns false when the URL carries no Revnix code, retries for a few seconds while the payment is still on its way, adopts the server's customer id and waits for the entitlement. A code another customer already redeemed throws the 409. Needs the `/v1/web-purchases/redeem` route on the server.
 
 ## 2.3.9 (2026-12-19)
 
