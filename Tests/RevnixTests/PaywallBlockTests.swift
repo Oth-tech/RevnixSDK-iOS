@@ -488,6 +488,67 @@ final class PaywallBlockTests: XCTestCase {
         XCTAssertEqual(malformed.screens, [])
     }
 
+    private func step(_ index: Int, _ action: BlockAction, _ goto: BlockGoto?, _ history: [Int] = []) -> Int? {
+        revnixStepScreen(screenCount: 3, index: index, action: action, goto: goto, history: history)
+    }
+
+    func testNextFollowsAValidGoto() {
+        XCTAssertEqual(step(0, .next, .screen(1)), 1)
+        XCTAssertEqual(step(0, .next, .screen(2)), 2)
+        XCTAssertEqual(step(1, .next, .screen(0)), 0)
+        XCTAssertEqual(step(2, .next, .screen(0)), 0)
+        XCTAssertEqual(step(0, .next, .paywall), 3)
+        XCTAssertEqual(step(0, .next, nil), 1)
+    }
+
+    func testNextWithAnOutOfRangeGotoFallsBackToTheNextScreen() {
+        XCTAssertEqual(step(0, .next, .screen(3)), 1)
+        XCTAssertEqual(step(0, .next, .screen(-1)), 1)
+        XCTAssertEqual(step(0, .next, .screen(99)), 1)
+    }
+
+    func testBackReturnsTheLastHistoryEntryElseThePreviousScreen() {
+        XCTAssertEqual(step(1, .back, nil, [2]), 2)
+        XCTAssertEqual(step(2, .back, nil, [0, 1]), 1)
+        XCTAssertEqual(step(1, .back, nil, []), 0)
+        XCTAssertNil(step(0, .back, nil, []))
+    }
+
+    func testATapPastTheLastIntroScreenDoesNothing() {
+        XCTAssertNil(step(3, .next, .screen(0)))
+        XCTAssertNil(step(3, .next, nil))
+        XCTAssertNil(step(3, .back, nil, [1]))
+    }
+
+    private func decodedGoto(_ type: String, _ raw: String) throws -> BlockGoto? {
+        let extra = type == "button" ? #""label":"Go","# : (type == "text" ? #""text":"Go","# : "")
+        let doc = try decodeDoc(#"{\#(Self.palette),"blocks":[{"id":"b","type":"\#(type)",\#(extra)"action":"next","goto":\#(raw)}]}"#)
+        switch doc.blocks[0] {
+        case let .button(b): return b.goto
+        case let .text(t): return t.goto
+        case let .image(i): return i.goto
+        default:
+            XCTFail("unexpected block")
+            return nil
+        }
+    }
+
+    func testGotoDecodesOnButtonTextAndImageBlocks() throws {
+        for type in ["button", "text", "image"] {
+            XCTAssertEqual(try decodedGoto(type, #""paywall""#), .paywall, type)
+            XCTAssertEqual(try decodedGoto(type, "2"), .screen(2), type)
+            XCTAssertEqual(try decodedGoto(type, "0"), .screen(0), type)
+        }
+    }
+
+    func testAGotoThatIsNotAnIntegerOrPaywallDecodesAsAbsent() throws {
+        for type in ["button", "text", "image"] {
+            for raw in ["-1", "0.5", #""1""#, #""intro""#, "true", "null", "{}"] {
+                XCTAssertNil(try decodedGoto(type, raw), "\(type) \(raw)")
+            }
+        }
+    }
+
     func testAnUnknownActionStillDecodesToNil() throws {
         let doc = try decodeDoc(#"{\#(Self.palette),"blocks":[{"id":"b","type":"button","label":"Go","action":"skip"}]}"#)
         guard case let .button(b) = doc.blocks[0] else { return XCTFail("expected button") }
