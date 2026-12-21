@@ -291,6 +291,13 @@ public enum BlockAction: String, Sendable, Equatable {
     case back
 }
 
+/// Where a `next` block goes: an intro screen index into `screens`, or the
+/// paywall. Nil means the next screen in order.
+public enum BlockGoto: Sendable, Equatable {
+    case screen(Int)
+    case paywall
+}
+
 /// When a block is drawn, relative to the package card it sits inside (render
 /// contract v2, REV-262).
 ///
@@ -309,6 +316,7 @@ public struct TextBlock: Sendable, Equatable {
     public var text: String
     /// Tapping this block dismisses the paywall. See `BlockAction`.
     public var action: BlockAction?
+    public var goto: BlockGoto?
     public var style: BlockStyle?
     /// Merged over `style` while the block is in selected context — inside a
     /// pinned or repeated card whose package is the selected one. Valid on
@@ -327,6 +335,7 @@ public struct ImageBlock: Sendable, Equatable {
     public var placeholder: String?
     /// Tapping this block dismisses the paywall. See `BlockAction`.
     public var action: BlockAction?
+    public var goto: BlockGoto?
     public var style: BlockStyle?
     /// Merged over `style` while the block is in selected context — inside a
     /// pinned or repeated card whose package is the selected one. Valid on
@@ -388,6 +397,7 @@ public struct ButtonBlock: Sendable, Equatable {
     /// `.close` turns this button into a dismiss ("Not now") instead of the
     /// purchase CTA, which is what a button means by default.
     public var action: BlockAction?
+    public var goto: BlockGoto?
     public var style: BlockStyle?
     /// Merged over `style` while the block is in selected context — inside a
     /// pinned or repeated card whose package is the selected one. Valid on
@@ -526,7 +536,7 @@ public indirect enum PaywallBlock: Sendable, Equatable {
 
 extension PaywallBlock: Decodable {
     private enum Keys: String, CodingKey {
-        case id, type, text, url, shape, fit, placeholder, style, items, iconColor, action
+        case id, type, text, url, shape, fit, placeholder, style, items, iconColor, action, goto
         case direction, titleTpl, priceTpl, highlightSub, badgeText, cardStyle, highlightStyle
         case label, showRestore, showTerms, showPrivacy, termsUrl, privacyUrl
         case flex, layout, `repeat`, selectedStyle, packageIndex, columns, gridColumns, children
@@ -551,6 +561,8 @@ extension PaywallBlock: Decodable {
         // element inert rather than failing the block — the same forgiveness
         // the unknown-type catch-all gives.
         let action = string(.action).flatMap(BlockAction.init(rawValue:))
+        let goto: BlockGoto? = string(.goto) == "paywall" ? .paywall
+            : int(.goto).flatMap { $0 >= 0 ? .screen($0) : nil }
         // Render contract v2: both fields are valid on EVERY block type. A
         // visibility value this SDK does not know decodes to nil — always
         // drawn — for the same reason an unknown action decodes to inert.
@@ -560,13 +572,13 @@ extension PaywallBlock: Decodable {
         switch type {
         case "text":
             self = .text(TextBlock(
-                id: id, text: string(.text) ?? "", action: action, style: style,
+                id: id, text: string(.text) ?? "", action: action, goto: goto, style: style,
                 selectedStyle: selectedStyle, visibility: visibility
             ))
         case "image":
             self = .image(ImageBlock(
                 id: id, url: string(.url), shape: string(.shape), fit: string(.fit),
-                placeholder: string(.placeholder), action: action, style: style,
+                placeholder: string(.placeholder), action: action, goto: goto, style: style,
                 selectedStyle: selectedStyle, visibility: visibility
             ))
         case "list":
@@ -585,7 +597,7 @@ extension PaywallBlock: Decodable {
             ))
         case "button":
             self = .button(ButtonBlock(
-                id: id, label: string(.label) ?? "", action: action, style: style,
+                id: id, label: string(.label) ?? "", action: action, goto: goto, style: style,
                 selectedStyle: selectedStyle, visibility: visibility
             ))
         case "links":
@@ -841,6 +853,25 @@ public struct PaywallBlockDoc: Codable, Sendable, Equatable {
             defaultLocale: (try? c.decodeIfPresent(String.self, forKey: .defaultLocale)) ?? nil,
             tables: tables
         )
+    }
+}
+
+func revnixStepScreen(
+    screenCount: Int, index: Int, action: BlockAction?, goto: BlockGoto?, history: [Int]
+) -> Int? {
+    guard index < screenCount else { return nil }
+    switch action {
+    case .next:
+        switch goto {
+        case .paywall: return screenCount
+        case let .screen(n) where (0..<screenCount).contains(n): return n
+        default: return index + 1
+        }
+    case .back:
+        if let last = history.last { return last }
+        return index > 0 ? index - 1 : nil
+    default:
+        return nil
     }
 }
 

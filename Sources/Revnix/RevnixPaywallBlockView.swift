@@ -514,13 +514,13 @@ struct BlockContext {
     /// still draws — a fill falls back to a colour from the design — but the
     /// host gets told, which is what a silent black screen never did.
     var onDiagnostic: ((String) -> Void)?
-    var onNext: (() -> Void)?
+    var onNext: ((BlockGoto?) -> Void)?
     var onBack: (() -> Void)?
 
-    func handler(for action: BlockAction?) -> (() -> Void)? {
+    func handler(for action: BlockAction?, goto: BlockGoto? = nil) -> (() -> Void)? {
         switch action {
         case .close: return onClose
-        case .next: return onNext
+        case .next: return onNext.map { next in { next(goto) } }
         case .back: return onBack
         case nil: return nil
         }
@@ -534,11 +534,12 @@ struct BlockContext {
 
 struct ActionOnTap: ViewModifier {
     let action: BlockAction?
+    var goto: BlockGoto?
     let ctx: BlockContext
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if let perform = ctx.handler(for: action) {
+        if let perform = ctx.handler(for: action, goto: goto) {
             // The whole box is the target, not just the glyph: a close chip
             // is mostly padding, and a bare × is well under the 44pt minimum.
             let target = content
@@ -625,11 +626,11 @@ struct BlockView: View {
             Text(revnixResolveTags(b.text, package: tagPackage, all: ctx.packages))
                 .modifier(TextStyling(style: style, doc: doc, onDiagnostic: ctx.onDiagnostic))
                 .revnixBlockStyle(style, doc, inStack: inStack, diagnostic: ctx.onDiagnostic)
-                .modifier(ActionOnTap(action: b.action, ctx: ctx))
+                .modifier(ActionOnTap(action: b.action, goto: b.goto, ctx: ctx))
 
         case let .image(b):
             ImageBlockView(block: b, style: style, ctx: ctx, inStack: inStack)
-                .modifier(ActionOnTap(action: b.action, ctx: ctx))
+                .modifier(ActionOnTap(action: b.action, goto: b.goto, ctx: ctx))
 
         case let .timer(b):
             TimelineView(.periodic(from: ctx.shownAt, by: 1)) { timeline in
@@ -713,7 +714,7 @@ struct BlockView: View {
                 : (revnixBlockColor(doc.accentInk, doc) ?? .white)
             Button {
                 if closesPaywall || navigates {
-                    ctx.handler(for: b.action)?()
+                    ctx.handler(for: b.action, goto: b.goto)?()
                 } else if !ctx.loading, let id = ctx.selectedPackageId ?? ctx.packages.first?.packageId {
                     ctx.onPurchase(id)
                 }
@@ -1349,6 +1350,7 @@ struct RevnixPaywallBlockView: View {
     let ctx: BlockContext
 
     @State private var screen = 0
+    @State private var history: [Int] = []
 
     private var isIntro: Bool { doc.screens.indices.contains(screen) }
     private var blocks: [PaywallBlock] { isIntro ? doc.screens[screen] : doc.blocks }
@@ -1356,10 +1358,20 @@ struct RevnixPaywallBlockView: View {
     private var screenCtx: BlockContext {
         var ctx = ctx
         if isIntro {
-            ctx.onNext = { screen += 1 }
-            if screen > 0 { ctx.onBack = { screen -= 1 } }
+            ctx.onNext = { goto in step(.next, goto)?() }
+            ctx.onBack = step(.back, nil)
         }
         return ctx
+    }
+
+    private func step(_ action: BlockAction, _ goto: BlockGoto?) -> (() -> Void)? {
+        guard let to = revnixStepScreen(
+            screenCount: doc.screens.count, index: screen, action: action, goto: goto, history: history
+        ) else { return nil }
+        return {
+            if action == .next { history.append(screen) } else { _ = history.popLast() }
+            screen = to
+        }
     }
 
     var body: some View {
@@ -1379,7 +1391,10 @@ struct RevnixPaywallBlockView: View {
             fallbackClose
         }
         .background(screenBackground.ignoresSafeArea())
-        .onChange(of: doc) { _ in screen = 0 }
+        .onChange(of: doc) { _ in
+            screen = 0
+            history = []
+        }
     }
 
     @ViewBuilder private var progressDots: some View {
