@@ -14,6 +14,7 @@ Native Swift SDK for Revnix: StoreKit 2 purchases, offline-correct entitlements,
 - `StoreKitGlue.swift`: `RevnixStoreKit.startObserving` (Transaction.updates, StoreKit 2 only), `.purchase`, `.restore`. Always sends the JWS as proof.
 - `Skan.swift`, `Tracking.swift` (ATT + IDFA), `DeviceFacts.swift` (`X-Revnix-Device` header), `ImplicitPlacements.swift`, `Storage.swift` (`RevnixStorage`, `MemoryStorage`, `FileStorage` JSON under Application Support/revnix/), `Models.swift`, `RevnixError.swift`.
 - Paywall UI: `RevnixPaywallView`, `RevnixPaywallBlockView`, `PaywallBlocks`, `PaywallBlockGeometry`, `PaywallBackground`, `PaywallLocalization`, `PaywallRenderRules`. They render the backend's paywall JSON; block/schema changes follow `revnix-app`.
+- `RevnixCustomerCenterView.swift`: active entitlements, restore, cancel flow (reasons from `/v1/config` `cancelReasons` via `client.cancelReasons()`, optional offer through `RevnixPaywallView`, then `RevnixStoreKit.showManageSubscriptions()`); tracks `cancel_started|reason_<id>|saved_<id>|left_<id>`.
 - `PrivacyInfo.xcprivacy`: `NSPrivacyTracking` true; DeviceID + PurchaseHistory. `NSPrivacyTrackingDomains` is omitted on purpose (listing the customer's convex.site host would make iOS block the whole SDK for ATT-denied users). `PrivacyManifestTests` guards it.
 
 ## Wire contract
@@ -29,7 +30,7 @@ XCTest; network stubbed with `URLProtocol` (`config.session`), clock injected (`
 ## Commands
 - `swift test` is the only build/test command (CI and release run exactly this). No lint or format config, no xcodebuild anywhere.
 - `scripts/release.sh --bump auto|major|minor|patch [--version x.y.z] [--dry-run]` is what CI runs; locally only `--dry-run`.
-- On this Mac `swift`, `xcodebuild` and `/usr/bin/git` are blocked by the Xcode license prompt (`sudo xcodebuild -license`). CI is the practical test runner. Read-only git: `/Applications/GitHub Desktop.app/Contents/Resources/app/git/bin/git`.
+- On this Mac only the Command Line Tools are installed (no Xcode): `swift build` fails on the SwiftUI `@State` macro plugin and there is no XCTest, so `swift test` cannot run. CI is the practical test runner. Read-only git: `/Applications/GitHub Desktop.app/Contents/Resources/app/git/bin/git`.
 
 ## Git, CI, release
 - `.github/workflows/ci.yml`: PRs to `main` + manual; `macos-15`, `xcode-select` Xcode_16, `swift test`, 30 min timeout.

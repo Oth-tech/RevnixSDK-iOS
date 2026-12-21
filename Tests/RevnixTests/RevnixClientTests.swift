@@ -38,6 +38,68 @@ final class RevnixClientTests: XCTestCase {
         XCTAssertEqual(flags, [:])
     }
 
+    func testCancelReasonsDecodeAndDropInvalidEntries() async {
+        StubProtocol.respond(
+            containing: "/v1/config", status: 200,
+            body: #"""
+                {"implicitPlacements":[],"flags":{"a":true},"cancelReasons":[
+                {"id":"too_expensive","label":"It costs too much","placementKey":"cancel_discount"},
+                {"id":"other","label":"Something else","placementKey":""},
+                {"id":"Bad-Id","label":"Bad id"},
+                {"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","label":"Too long"},
+                {"id":"ok\n","label":"Trailing newline"},
+                {"id":"empty_label","label":""},
+                {"id":"blank_label","label":"   "},
+                {"id":"no_label"}]}
+                """#)
+        let client = makeClient()
+        let reasons = await client.cancelReasons()
+        XCTAssertEqual(reasons.map(\.id), ["too_expensive", "other"])
+        XCTAssertEqual(reasons.map(\.label), ["It costs too much", "Something else"])
+        XCTAssertEqual(reasons.map(\.placementKey), ["cancel_discount", nil])
+        let flags = await client.flags()
+        XCTAssertEqual(flags, ["a": .bool(true)])
+        XCTAssertEqual(StubProtocol.requestCount(containing: "/v1/config"), 1)
+    }
+
+    func testMalformedCancelReasonsKeepsFlags() async {
+        StubProtocol.respond(
+            containing: "/v1/config", status: 200,
+            body: #"{"implicitPlacements":["app_launch"],"flags":{"a":true},"cancelReasons":{}}"#)
+        let client = makeClient()
+        let flags = await client.flags()
+        XCTAssertEqual(flags, ["a": .bool(true)])
+        let reasons = await client.cancelReasons()
+        XCTAssertEqual(reasons, [])
+    }
+
+    func testCancelReasonsEmptyWhenKeyAbsent() async {
+        StubProtocol.respond(containing: "/v1/config", status: 200, body: #"{"implicitPlacements":[]}"#)
+        let reasons = await makeClient().cancelReasons()
+        XCTAssertEqual(reasons, [])
+    }
+
+    func testCancelReasonsEmptyOnServerError() async {
+        StubProtocol.respond(containing: "/v1/config", status: 500, body: "{}")
+        let reasons = await makeClient().cancelReasons()
+        XCTAssertEqual(reasons, [])
+    }
+
+    #if canImport(SwiftUI) && canImport(StoreKit)
+        func testCancelEventNames() {
+            XCTAssertEqual(revnixCancelEventName("started"), "cancel_started")
+            XCTAssertEqual(revnixCancelEventName("reason", reasonId: "too_expensive"), "cancel_reason_too_expensive")
+            XCTAssertEqual(revnixCancelEventName("saved", reasonId: "other"), "cancel_saved_other")
+            XCTAssertEqual(revnixCancelEventName("left", reasonId: "other"), "cancel_left_other")
+        }
+
+        func testManageSubscriptionsURL() {
+            XCTAssertEqual(
+                RevnixStoreKit.manageSubscriptionsURL.absoluteString,
+                "https://apps.apple.com/account/subscriptions")
+        }
+    #endif
+
     // MARK: - Fixtures
 
     static let dayMs = 24 * 60 * 60 * 1000

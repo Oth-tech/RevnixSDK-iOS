@@ -27,6 +27,7 @@ Revnix SDK makes in-app subscriptions, paywalls and attribution for iOS fast and
 - [Quick start](#quick-start)
 - [Purchases and entitlements without server code](#purchases-and-entitlements-without-server-code)
 - [Paywalls that update without app releases](#paywalls-that-update-without-app-releases)
+- [Customer Center](#customer-center)
 - [A/B tests with a built-in holdout](#ab-tests-with-a-built-in-holdout)
 - [Attribution and deep links](#attribution-and-deep-links)
 - [Real-time analytics for your iOS app](#real-time-analytics-for-your-ios-app)
@@ -124,6 +125,29 @@ if let paywall = resolution.paywall {
     )
 }
 ```
+
+## Customer Center
+
+`RevnixCustomerCenterView` shows the customer's active subscriptions with restore and cancel buttons. Add cancel reasons in the dashboard and a customer who taps Cancel picks one. A reason with a placement shows that placement's paywall as an offer before the App Store's manage subscriptions page opens. Without reasons, Cancel goes straight to that page.
+
+```swift
+.sheet(isPresented: $showCenter) {
+    RevnixCustomerCenterView(
+        client: client,
+        onPurchase: { packageId in await buy(packageId) },
+        onClose: { showCenter = false }
+    )
+}
+```
+
+`onPurchase` returns true when the purchase went through. The flow sends the events `cancel_started`, `cancel_reason_<id>`, `cancel_saved_<id>` and `cancel_left_<id>`. `client.cancelReasons()` and `RevnixStoreKit.showManageSubscriptions()` are public if you build your own screen. If you pass your own `onRestore`, it returns how many purchases it restored.
+
+Known limits:
+
+- The screen is English only.
+- A subscriber who bought on another store or on the web is sent to the App Store's page.
+- A subscription in billing retry or on hold counts as not active, so Cancel is hidden.
+- An offer must be in the same subscription group as the current plan. Otherwise the offer is skipped and the App Store's page opens.
 
 ## A/B tests with a built-in holdout
 

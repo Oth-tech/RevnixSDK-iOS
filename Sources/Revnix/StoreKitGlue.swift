@@ -1,6 +1,9 @@
 #if canImport(StoreKit)
     import Foundation
     import StoreKit
+    #if os(iOS)
+        import UIKit
+    #endif
 
     /// StoreKit 2 glue — the reason a native SDK exists. Every path sends the
     /// JWS (`jwsRepresentation`) as store proof, so claims verify server-side
@@ -59,6 +62,28 @@
                 } catch {}
             }
             return registered
+        }
+
+        static let manageSubscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions")!
+
+        @MainActor
+        @discardableResult
+        @available(iOSApplicationExtension, unavailable)
+        public static func showManageSubscriptions() async -> Bool {
+            #if os(iOS)
+                let scene = UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }
+                    .first { $0.activationState == .foregroundActive }
+                if let scene {
+                    do {
+                        try await AppStore.showManageSubscriptions(in: scene)
+                        return true
+                    } catch {}
+                }
+                return await UIApplication.shared.open(manageSubscriptionsURL)
+            #else
+                return false
+            #endif
         }
 
         @discardableResult

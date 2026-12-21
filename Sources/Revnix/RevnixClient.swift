@@ -438,6 +438,11 @@ public actor RevnixClient {
         await loadConfig()?.flags ?? [:]
     }
 
+    public func cancelReasons() async -> [CancelReason] {
+        guard case .array(let reasons)? = await loadConfig()?.cancelReasons else { return [] }
+        return reasons.compactMap(CancelReason.init(json:))
+    }
+
     private func loadConfig() async -> ImplicitConfigResponse? {
         if implicitConfigTask == nil, config.now() < implicitConfigRetryAt {
             // Inside the hold after a failure: answer "none" without a request.
@@ -547,6 +552,7 @@ public actor RevnixClient {
     private struct ImplicitConfigResponse: Decodable {
         let implicitPlacements: [String]?
         let flags: [String: JSONValue]?
+        let cancelReasons: JSONValue?
     }
 
     /// POST /v1/placements/triggered body: the resolve shape with every field
